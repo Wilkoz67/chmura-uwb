@@ -1,0 +1,41 @@
+### Tożsamość wdrażająca: wgranie plików i sprawdzenie, że oba istnieją
+$ aws sts get-caller-identity --query Arn --output text
+arn:aws:iam::<KONTO>:root
+
+$ aws s3 cp dane/zlecenia.csv s3://mj-zamowienia-s3-bucket-f3imrjtpoax3/student-mj/input/zlecenia.csv --no-progress
+upload: dane\zlecenia.csv to s3://mj-zamowienia-s3-bucket-f3imrjtpoax3/student-mj/input/zlecenia.csv
+
+$ aws s3 cp dane/plik-kontrolny.csv s3://mj-zamowienia-s3-bucket-f3imrjtpoax3/kontrola/plik-kontrolny.csv --no-progress
+upload: dane\plik-kontrolny.csv to s3://mj-zamowienia-s3-bucket-f3imrjtpoax3/kontrola/plik-kontrolny.csv
+
+$ aws s3 ls s3://mj-zamowienia-s3-bucket-f3imrjtpoax3 --recursive
+2026-12-24 00:16:22         48 kontrola/plik-kontrolny.csv
+2026-12-24 00:16:21        379 student-mj/input/zlecenia.csv
+
+$ aws s3api get-public-access-block --bucket mj-zamowienia-s3-bucket-f3imrjtpoax3
+{
+    "PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": true,
+        "IgnorePublicAcls": true,
+        "BlockPublicPolicy": true,
+        "RestrictPublicBuckets": true
+    }
+}
+
+### Rola mj-zamowienia-odczyt (funkcja mj-zamowienia-proba-odczytu): oba odczyty tą samą rolą
+{
+  "tozsamosc": "arn:aws:sts::<KONTO>:assumed-role/mj-zamowienia-odczyt/mj-zamowienia-proba-odczytu",
+  "klucz": "student-mj/input/zlecenia.csv",
+  "naglowek": "caseId,group,scenario,sku,quantity",
+  "rekordy": 12
+}
+
+{
+  "tozsamosc": "arn:aws:sts::<KONTO>:assumed-role/mj-zamowienia-odczyt/mj-zamowienia-proba-odczytu",
+  "klucz": "kontrola/plik-kontrolny.csv",
+  "blad": {
+    "Code": "AccessDenied",
+    "Message": "User: arn:aws:sts::<KONTO>:assumed-role/mj-zamowienia-odczyt/mj-zamowienia-proba-odczytu is not authorized to perform: s3:GetObject on resource: \"arn:aws:s3:::mj-zamowienia-s3-bucket-f3imrjtpoax3/kontrola/plik-kontrolny.csv\" because no identity-based policy allows the s3:GetObject action"
+  }
+}
+

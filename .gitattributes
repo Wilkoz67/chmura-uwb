@@ -1,0 +1,2 @@
+# Skrypty bash muszą mieć końce linii LF także na Windows
+*.sh text eol=lf

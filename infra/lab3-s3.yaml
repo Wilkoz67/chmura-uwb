@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lab 3 - prywatny bucket z probka i rola odczytu ograniczona do prefiksu
+
+Parameters:
+  Prefiks:
+    Type: String
+    Default: student-mj
+    Description: Prefiks kluczy, ktore wolno czytac roli
+
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    # Nazwe losuje CloudFormation (nazwy bucketow sa globalne)
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  RolaOdczytu:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mj-zamowienia-odczyt
+      # Role przyjmuje funkcja ProbaOdczytu, wiec nie sa potrzebne stale klucze
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: odczyt-wlasnego-prefiksu
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Klucz pliku jest znany, wiec wystarcza GetObject (bez ListBucket)
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${Bucket.Arn}/${Prefiks}/input/*"
+
+  ProbaOdczytu:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: mj-zamowienia-proba-odczytu
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt RolaOdczytu.Arn
+      Timeout: 15
+      Code:
+        ZipFile: |
+          import boto3
+          from botocore.exceptions import ClientError
+
+          def handler(event, context):
+              wynik = {
+                  "tozsamosc": boto3.client("sts").get_caller_identity()["Arn"],
+                  "klucz": event["klucz"],
+              }
+              try:
+                  obiekt = boto3.client("s3").get_object(Bucket=event["bucket"], Key=event["klucz"])
+                  wiersze = obiekt["Body"].read().decode("utf-8").splitlines()
+                  wynik.update(naglowek=wiersze[0], rekordy=len(wiersze) - 1)
+              except ClientError as blad:
+                  wynik["blad"] = blad.response["Error"]
+              return wynik
+
+Outputs:
+  Bucket: {Value: !Ref Bucket}
+  RolaOdczytu: {Value: !GetAtt RolaOdczytu.Arn}
+  Prefiks: {Value: !Ref Prefiks}
