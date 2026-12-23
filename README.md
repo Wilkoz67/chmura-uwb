@@ -10,6 +10,8 @@ Marek Jancevic
   dowody [`dowody/05-stany.txt`](dowody/05-stany.txt), [`dowody/05-powtorne-dostarczenie.txt`](dowody/05-powtorne-dostarczenie.txt)
 - **Lab 6 – reguły i analiza**: [`zlecenia/reguly.py`](zlecenia/reguly.py), [`analiza/analiza.py`](analiza/analiza.py),
   dowody [`dowody/06-wniosek.md`](dowody/06-wniosek.md), [`dowody/06-przypadki.txt`](dowody/06-przypadki.txt)
+- **Lab 7 – Docker i GitHub Actions**: [`Dockerfile`](Dockerfile), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml),
+  [`infra/github.yaml`](infra/github.yaml), dowody [`dowody/07-wdrozenie.md`](dowody/07-wdrozenie.md)
 
 ## Projekt AWS – ustalenia
 
@@ -40,12 +42,24 @@ a `GET` z tekstem, który nie jest UUID, zwraca 400. `sku` ma do 100 znaków, `q
 - **`transient_once`:** pierwsza próba zapisuje w rekordzie znacznik `pierwszaProba` i kończy się błędem. Znacznik jest w DynamoDB,
   bo kolejna próba może trafić do innego środowiska Lambdy. Ponowienie następuje po 60 s (czas ukrycia wiadomości).
 
+### Kontener i automatyczne wdrożenie
+
+- **Kontener** (`zlecenia/serwer.py`) używa tego samego modułu reguł co Lambda, bez dostępu do AWS:
+  `POST /decyzja` z `{"sku": "SKU-A", "quantity": 2}` zwraca decyzję, wersję i commit; `GET /zdrowie` służy do sprawdzania gotowości.
+- **Pull request** uruchamia testy. **Zmiana na `main`** po udanych testach aktualizuje Lambdę API i publikuje obraz w ECR.
+  Zmiany samych dowodów i plików `.md` nie uruchamiają wdrożenia.
+- **Dostęp do AWS** przez OIDC, bez stałych kluczy. Rolę `mj-zamowienia-github` może przyjąć tylko to repozytorium z gałęzi `main`.
+  Repozytorium ma nowy format tożsamości z numerami ID, dlatego warunek zaufania zawiera `Wilkoz67@…/chmura-uwb@…`.
+- **Uprawnienia roli:** kod jednej funkcji `mj-zamowienia-api` i jedno repozytorium ECR. Funkcję przetwarzającą i zasoby
+  wdraża `scripts/wdroz.sh`, więc zmianę reguł trzeba wgrać także tym skryptem.
+
 ### Wdrożenie i próby
 
 ```bash
 pip install -r requirements-dev.txt && python -m pytest   # testy lokalne, bez AWS
 aws login                    # logowanie w przeglądarce (AWS CLI v2)
 bash scripts/lab3.sh         # bucket, rola i oba odczyty -> dowody/03-odczyty.txt
+aws cloudformation deploy --stack-name mj-zamowienia-github --template-file infra/github.yaml --capabilities CAPABILITY_NAMED_IAM
 bash scripts/wdroz.sh        # tabela, funkcja, API i wgranie kodu
 bash scripts/lab4.sh         # próby HTTP z etapu DRAFT (tylko wersja 1.0.0) -> dowody/04-http.txt
 bash scripts/lab5.sh         # wstrzymanie i wznowienie kolejki, powtórne dostarczenie -> dowody/05-*.txt
