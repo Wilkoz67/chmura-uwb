@@ -1,0 +1,68 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lab 7 - prywatne ECR i rola wdrozeniowa GitHub Actions (OIDC)
+
+Parameters:
+  PodmiotRepozytorium:
+    Type: String
+    # Nowy format GitHuba z identyfikatorami wlasciciela i repozytorium. Odczyt:
+    # gh api repos/Wilkoz67/chmura-uwb/actions/oidc/customization/sub
+    Default: repo:Wilkoz67@202849258/chmura-uwb@1461640572
+
+Resources:
+  Obrazy:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: mj-zamowienia-reguly
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+
+  DostawcaGitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  RolaWdrozeniowa:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mj-zamowienia-github
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Ref DostawcaGitHub}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "${PodmiotRepozytorium}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: lambda-api-i-ecr
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [lambda:UpdateFunctionCode, lambda:GetFunction]
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mj-zamowienia-api"
+              # Logowanie do rejestru nie obsluguje ograniczenia do jednego repozytorium
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt Obrazy.Arn
+
+Outputs:
+  Rola: {Value: !GetAtt RolaWdrozeniowa.Arn}
+  Repozytorium: {Value: !Ref Obrazy}

@@ -8,6 +8,7 @@ from botocore.exceptions import EndpointConnectionError
 from moto import mock_aws
 
 from zlecenia import api, kolejka, magazyn, przetwarzanie
+from zlecenia.wersja import API_VERSION
 
 
 @pytest.fixture
@@ -68,7 +69,7 @@ def test_nowe_zlecenie_czeka_na_wynik(tabela):
     }
     assert get(dane["requestId"]) == (
         200,
-        {"requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.2.0"},
+        {"requestId": dane["requestId"], "status": "PENDING", "apiVersion": API_VERSION},
     )
 
 
@@ -232,7 +233,7 @@ def test_awaria_przejsciowa_tylko_przy_pierwszej_probie(tabela, capsys):
         "batchItemFailures": [{"itemIdentifier": messageId}]
     }
     assert get(dane["requestId"])[1] == {
-        "requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.2.0"
+        "requestId": dane["requestId"], "status": "PENDING", "apiVersion": API_VERSION
     }
     assert przetwarzanie.handler(zdarzenie, None) == {"batchItemFailures": []}
     assert get(dane["requestId"])[1]["result"] == {"decision": "APPROVED", "reason": "IN_STOCK"}

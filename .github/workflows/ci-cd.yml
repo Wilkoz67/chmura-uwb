@@ -1,0 +1,71 @@
+name: Testy i wdrożenie
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # Zmiana samych dowodów i opisów nie wymaga nowego wdrożenia
+    paths-ignore: ["dowody/**", "**.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  testy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  wdrozenie:
+    needs: testy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # token OIDC wymieniany na krótkotrwałe poświadczenia AWS
+    concurrency: wdrozenie
+    env:
+      FUNKCJA: mj-zamowienia-api
+      REPOZYTORIUM: mj-zamowienia-reguly
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+
+      - name: Aktualizacja Lambdy API
+        run: |
+          python3 scripts/pakuj.py
+          aws lambda update-function-code --function-name "$FUNKCJA" \
+            --zip-file fileb://build/zlecenia.zip --query LastUpdateStatus --output text
+          aws lambda wait function-updated-v2 --function-name "$FUNKCJA"
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Publikacja obrazu w ECR
+        env:
+          REJESTR: ${{ steps.ecr.outputs.registry }}
+        run: |
+          TAG="${GITHUB_SHA::12}"; OBRAZ="$REJESTR/$REPOZYTORIUM:$TAG"
+          digest() {
+            aws ecr describe-images --repository-name "$REPOZYTORIUM" --image-ids "imageTag=$TAG" \
+              --query 'imageDetails[0].imageDigest' --output text
+          }
+          # Tagi są niezmienne, więc ponowione uruchomienie nie publikuje obrazu drugi raz
+          if ! digest 2>/dev/null; then
+            docker build --platform linux/amd64 --provenance=false --build-arg COMMIT="$TAG" -t "$OBRAZ" .
+            docker push "$OBRAZ"
+          fi
+          WERSJA=$(python3 -c "from zlecenia.wersja import API_VERSION; print(API_VERSION)")
+          echo "Wersja \`$WERSJA\`, obraz \`$REPOZYTORIUM:$TAG\`, digest \`$(digest)\`" | tee -a "$GITHUB_STEP_SUMMARY"
