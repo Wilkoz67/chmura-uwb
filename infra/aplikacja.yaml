@@ -128,6 +128,8 @@ Resources:
       FunctionName: !Ref FunkcjaPrzetwarzania
       BatchSize: 5
       FunctionResponseTypes: [ReportBatchItemFailures]
+      # Konto ma limit 10 rownoczesnych Lambd; polowa zostaje dla API
+      ScalingConfig: {MaximumConcurrency: 5}
 
   Api:
     Type: AWS::ApiGatewayV2::Api

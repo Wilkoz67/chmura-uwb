@@ -8,6 +8,8 @@ Marek Jancevic
 - **Lab 4 – HTTP API i DynamoDB**: szablon [`infra/aplikacja.yaml`](infra/aplikacja.yaml), kod [`zlecenia/`](zlecenia), testy [`tests/`](tests)
 - **Lab 5 – SQS i przetwarzanie w tle**: [`zlecenia/kolejka.py`](zlecenia/kolejka.py), [`zlecenia/przetwarzanie.py`](zlecenia/przetwarzanie.py),
   dowody [`dowody/05-stany.txt`](dowody/05-stany.txt), [`dowody/05-powtorne-dostarczenie.txt`](dowody/05-powtorne-dostarczenie.txt)
+- **Lab 6 – reguły i analiza**: [`zlecenia/reguly.py`](zlecenia/reguly.py), [`analiza/analiza.py`](analiza/analiza.py),
+  dowody [`dowody/06-wniosek.md`](dowody/06-wniosek.md), [`dowody/06-przypadki.txt`](dowody/06-przypadki.txt)
 
 ## Projekt AWS – ustalenia
 
@@ -31,7 +33,12 @@ a `GET` z tekstem, który nie jest UUID, zwraca 400. `sku` ma do 100 znaków, `q
 - **Błąd jednego rekordu w partii** cofa do kolejki tylko ten rekord (`ReportBatchItemFailures`). Po 5 nieudanych próbach
   trafia on do kolejki `mj-zamowienia-bledy`.
 - **Czasy:** funkcja ma limit 10 s, wiadomość jest ukryta przez 60 s (6 × limit funkcji, zalecenie AWS).
-- **`reason`:** na tym etapie zawsze `DEFAULT_RULE`; pełne reguły w lab 6.
+- **Limit równoczesności:** nowe konto AWS uruchamia naraz najwyżej 10 Lambd. Przy pierwszej próbie analizy przetwarzanie zajęło
+  wszystkie i API raz odpowiedziało `503`, dlatego kolejka ma teraz `MaximumConcurrency: 5`, a klient analizy ponawia `503` z tym samym ID.
+- **`reason`:** `IN_STOCK` (zatwierdzone), `OUT_OF_STOCK` (za duża ilość), `UNKNOWN_SKU` (nieznany produkt).
+- **Reguły** (`zlecenia/reguly.py`): SKU-A do 5 sztuk, SKU-B do 2 sztuk włącznie; każde zlecenie liczone od tej samej dostępności.
+- **`transient_once`:** pierwsza próba zapisuje w rekordzie znacznik `pierwszaProba` i kończy się błędem. Znacznik jest w DynamoDB,
+  bo kolejna próba może trafić do innego środowiska Lambdy. Ponowienie następuje po 60 s (czas ukrycia wiadomości).
 
 ### Wdrożenie i próby
 
@@ -42,6 +49,7 @@ bash scripts/lab3.sh         # bucket, rola i oba odczyty -> dowody/03-odczyty.t
 bash scripts/wdroz.sh        # tabela, funkcja, API i wgranie kodu
 bash scripts/lab4.sh         # próby HTTP z etapu DRAFT (tylko wersja 1.0.0) -> dowody/04-http.txt
 bash scripts/lab5.sh         # wstrzymanie i wznowienie kolejki, powtórne dostarczenie -> dowody/05-*.txt
+bash scripts/lab6.sh         # trzy przypadki i analiza próbki z S3 -> dowody/06-*
 ```
 
 ## Lab 2 – uruchomienie (LocalStack)

@@ -7,6 +7,10 @@ from zlecenia.logi import log
 from zlecenia.reguly import zdecyduj
 
 
+class AwariaPrzejsciowa(Exception):
+    """Kontrolowany błąd pierwszej próby dla scenariusza transient_once."""
+
+
 def _obsluz(request_id):
     zlecenie = magazyn.odczytaj(request_id)
     if zlecenie is None:
@@ -15,6 +19,8 @@ def _obsluz(request_id):
         log(request_id, "przetwarzanie", "pominięto: wynik już zapisany")
         return
     log(request_id, "przetwarzanie", "start")
+    if zlecenie["scenario"] == "transient_once" and magazyn.pierwsza_proba(request_id):
+        raise AwariaPrzejsciowa("kontrolowany błąd pierwszej próby")
     wynik = zdecyduj(zlecenie["payload"])
     # Warunek w zapisie chroni też przed dwoma równoległymi wykonaniami
     if magazyn.zakoncz(request_id, wynik):

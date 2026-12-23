@@ -1,0 +1,35 @@
+## Zatwierdzenie: granica limitu
+00:29:04 POST https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests
+{"requestId":"cf8e8b68-eb9c-40c8-9e17-c5c01fb26430","scenario":"normal","payload":{"sku":"SKU-A","quantity":5}}
+{"requestId": "cf8e8b68-eb9c-40c8-9e17-c5c01fb26430", "statusUrl": "https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/cf8e8b68-eb9c-40c8-9e17-c5c01fb26430"}
+-> HTTP 202
+
+## Odrzucenie: ilość ponad dostępność
+00:29:06 POST https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests
+{"requestId":"f94d5bda-9883-45b4-ad70-84b2b315e452","scenario":"normal","payload":{"sku":"SKU-B","quantity":3}}
+{"requestId": "f94d5bda-9883-45b4-ad70-84b2b315e452", "statusUrl": "https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/f94d5bda-9883-45b4-ad70-84b2b315e452"}
+-> HTTP 202
+
+## Awaria przejściowa pierwszej próby
+00:29:06 POST https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests
+{"requestId":"5acc066c-180a-4c66-a9b4-e8753acbffe4","scenario":"transient_once","payload":{"sku":"SKU-A","quantity":1}}
+{"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "statusUrl": "https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/5acc066c-180a-4c66-a9b4-e8753acbffe4"}
+-> HTTP 202
+
+## Wynik zatwierdzenia
+00:29:10 GET https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/cf8e8b68-eb9c-40c8-9e17-c5c01fb26430
+{"requestId": "cf8e8b68-eb9c-40c8-9e17-c5c01fb26430", "status": "COMPLETED", "apiVersion": "1.2.0", "result": {"decision": "APPROVED", "reason": "IN_STOCK"}}
+
+## Wynik odrzucenia
+00:29:11 GET https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/f94d5bda-9883-45b4-ad70-84b2b315e452
+{"requestId": "f94d5bda-9883-45b4-ad70-84b2b315e452", "status": "COMPLETED", "apiVersion": "1.2.0", "result": {"decision": "REJECTED", "reason": "OUT_OF_STOCK"}}
+
+## Wynik po awarii przejściowej
+00:30:11 GET https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/5acc066c-180a-4c66-a9b4-e8753acbffe4
+{"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "status": "COMPLETED", "apiVersion": "1.2.0", "result": {"decision": "APPROVED", "reason": "IN_STOCK"}}
+
+## CloudWatch Logs: kolejne próby dla 5acc066c-180a-4c66-a9b4-e8753acbffe4 (czas UTC)
+22:29:09 {"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "etap": "przetwarzanie", "wynik": "start"}
+22:29:09 {"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "etap": "przetwarzanie", "wynik": "błąd, do ponowienia: AwariaPrzejsciowa: kontrolowany błąd pierwszej próby"}
+22:30:09 {"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "etap": "przetwarzanie", "wynik": "start"}
+22:30:09 {"requestId": "5acc066c-180a-4c66-a9b4-e8753acbffe4", "etap": "decyzja", "wynik": "APPROVED IN_STOCK"}

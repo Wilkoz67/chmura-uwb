@@ -68,7 +68,7 @@ def test_nowe_zlecenie_czeka_na_wynik(tabela):
     }
     assert get(dane["requestId"]) == (
         200,
-        {"requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.1.0"},
+        {"requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.2.0"},
     )
 
 
@@ -156,7 +156,7 @@ def test_pelny_przebieg_i_ponowny_post(tabela):
     assert przetwarzanie.handler(wiadomosci(), None) == {"batchItemFailures": []}
     kod, odp = get(dane["requestId"])
     assert (kod, odp["status"]) == (200, "COMPLETED")
-    assert odp["result"] == {"decision": "APPROVED", "reason": "DEFAULT_RULE"}
+    assert odp["result"] == {"decision": "APPROVED", "reason": "IN_STOCK"}
 
     kod, ponowny = post(dane)
     assert kod == 200 and ponowny["result"] == odp["result"]
@@ -221,3 +221,19 @@ def test_blad_jednego_rekordu_nie_cofa_pozostalych(tabela):
         "batchItemFailures": [{"itemIdentifier": "zly-json"}, {"itemIdentifier": "brak"}]
     }
     assert get(dane["requestId"])[1]["status"] == "COMPLETED"
+
+
+def test_awaria_przejsciowa_tylko_przy_pierwszej_probie(tabela, capsys):
+    dane = zlecenie(scenario="transient_once")
+    assert post(dane)[0] == 202
+    zdarzenie = wiadomosci()
+    messageId = zdarzenie["Records"][0]["messageId"]
+    assert przetwarzanie.handler(zdarzenie, None) == {
+        "batchItemFailures": [{"itemIdentifier": messageId}]
+    }
+    assert get(dane["requestId"])[1] == {
+        "requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.2.0"
+    }
+    assert przetwarzanie.handler(zdarzenie, None) == {"batchItemFailures": []}
+    assert get(dane["requestId"])[1]["result"] == {"decision": "APPROVED", "reason": "IN_STOCK"}
+    assert "AwariaPrzejsciowa" in capsys.readouterr().out

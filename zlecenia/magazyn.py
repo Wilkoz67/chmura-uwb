@@ -61,3 +61,22 @@ def szkic_do_kolejki(request_id):
 
 def zakoncz(request_id, wynik):
     return _zmien_warunkowo(request_id, "PENDING", "COMPLETED", wynik)
+
+
+def pierwsza_proba(request_id):
+    """Zapisuje ślad pierwszej próby. Zwraca True tylko raz dla danego zlecenia.
+
+    Stan jest w tabeli, bo kolejna próba może trafić do innego środowiska Lambdy.
+    """
+    try:
+        _tabela().update_item(
+            Key={"requestId": request_id},
+            UpdateExpression="SET pierwszaProba = :tak",
+            ConditionExpression="attribute_exists(requestId) AND attribute_not_exists(pierwszaProba)",
+            ExpressionAttributeValues={":tak": True},
+        )
+        return True
+    except ClientError as blad:
+        if blad.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
