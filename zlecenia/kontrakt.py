@@ -29,6 +29,18 @@ def _tylko_pola(obiekt, pola, nazwa):
         raise BladDanych(f"{nazwa}: dozwolone są tylko pola: {', '.join(pola)}")
 
 
+def sprawdz_payload(payload):
+    """Sprawdza pola zamówienia. Używane przez API i przez kontener."""
+    _tylko_pola(payload, ("sku", "quantity"), "payload")
+    sku, ilosc = payload["sku"], payload["quantity"]
+    if not isinstance(sku, str) or not sku.strip() or len(sku) > MAKS_SKU or not sku.isprintable():
+        raise BladDanych(f"sku musi być niepustym tekstem do {MAKS_SKU} znaków")
+    # bool jest w Pythonie podtypem int, dlatego type(), a nie isinstance()
+    if type(ilosc) is not int or not 0 < ilosc <= MAKS_ILOSC:
+        raise BladDanych("quantity musi być dodatnią liczbą całkowitą")
+    return {"sku": sku, "quantity": ilosc}
+
+
 def sprawdz_zlecenie(tresc):
     """Zamienia treść żądania na sprawdzone zlecenie albo zgłasza BladDanych."""
     try:
@@ -41,17 +53,8 @@ def sprawdz_zlecenie(tresc):
     if dane["scenario"] not in SCENARIUSZE:
         raise BladDanych("scenario musi mieć wartość normal lub transient_once")
 
-    payload = dane["payload"]
-    _tylko_pola(payload, ("sku", "quantity"), "payload")
-    sku, ilosc = payload["sku"], payload["quantity"]
-    if not isinstance(sku, str) or not sku.strip() or len(sku) > MAKS_SKU or not sku.isprintable():
-        raise BladDanych(f"sku musi być niepustym tekstem do {MAKS_SKU} znaków")
-    # bool jest w Pythonie podtypem int, dlatego type(), a nie isinstance()
-    if type(ilosc) is not int or not 0 < ilosc <= MAKS_ILOSC:
-        raise BladDanych("quantity musi być dodatnią liczbą całkowitą")
-
     return {
         "requestId": request_id,
         "scenario": dane["scenario"],
-        "payload": {"sku": sku, "quantity": ilosc},
+        "payload": sprawdz_payload(dane["payload"]),
     }
