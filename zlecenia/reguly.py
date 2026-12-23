@@ -8,6 +8,6 @@ def zdecyduj(payload):
     dostepne = DOSTEPNOSC.get(payload["sku"])
     if dostepne is None:
         return {"decision": "REJECTED", "reason": "UNKNOWN_SKU"}
-    if payload["quantity"] > dostepne:
+    if payload["quantity"] >= dostepne:
         return {"decision": "REJECTED", "reason": "OUT_OF_STOCK"}
     return {"decision": "APPROVED", "reason": "IN_STOCK"}
