@@ -1,0 +1,31 @@
+kontekst: kind-mj-zamowienia
+
+## Wersja 1 (obraz c6695165b7a7)
+deployment.apps/mj-reguly created
+service/mj-reguly created
+deployment "mj-reguly" successfully rolled out
+rewizja 1 mj-zamowienia-reguly:c6695165b7a7 gotowe pody: 2
+POST /decyzja {"sku":"SKU-A","quantity":6}
+{"decision": "REJECTED", "reason": "OUT_OF_STOCK", "version": "1.3.0", "commit": "c6695165b7a7"}
+
+## Aktualizacja do wersji 2 (obraz ace792001f7b)
+deployment.apps/mj-reguly image updated
+deployment "mj-reguly" successfully rolled out
+rewizja 2 mj-zamowienia-reguly:ace792001f7b gotowe pody: 2
+POST /decyzja {"sku":"SKU-A","quantity":6}
+{"decision": "REJECTED", "reason": "OUT_OF_STOCK", "version": "1.4.0", "commit": "ace792001f7b"}
+
+## Rollback
+deployment.apps/mj-reguly 
+REVISION  CHANGE-CAUSE
+1         obraz c6695165b7a7
+2         obraz ace792001f7b
+deployment.apps/mj-reguly rolled back
+deployment "mj-reguly" successfully rolled out
+rewizja 3 mj-zamowienia-reguly:c6695165b7a7 gotowe pody: 2
+POST /decyzja {"sku":"SKU-A","quantity":6}
+{"decision": "REJECTED", "reason": "OUT_OF_STOCK", "version": "1.3.0", "commit": "c6695165b7a7"}
+deployment.apps/mj-reguly 
+REVISION  CHANGE-CAUSE
+2         obraz ace792001f7b
+3         obraz c6695165b7a7
