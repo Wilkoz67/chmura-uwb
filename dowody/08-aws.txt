@@ -1,0 +1,29 @@
+## Nowe zlecenie (202)
+POST https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests
+{"requestId":"f2515839-3b40-41a1-8926-a67725e58c68","scenario":"normal","payload":{"sku":"SKU-B","quantity":2}}
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "statusUrl": "https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/f2515839-3b40-41a1-8926-a67725e58c68"}
+-> HTTP 202
+
+## Wynik (COMPLETED)
+GET https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/f2515839-3b40-41a1-8926-a67725e58c68
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "status": "COMPLETED", "apiVersion": "1.4.0", "result": {"decision": "APPROVED", "reason": "IN_STOCK"}}
+-> HTTP 200
+
+## To samo zlecenie jeszcze raz (200, ten sam wynik)
+POST https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests
+{"requestId":"f2515839-3b40-41a1-8926-a67725e58c68","scenario":"normal","payload":{"sku":"SKU-B","quantity":2}}
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "status": "COMPLETED", "apiVersion": "1.4.0", "result": {"decision": "APPROVED", "reason": "IN_STOCK"}, "statusUrl": "https://h26pqfc3dg.execute-api.eu-central-1.amazonaws.com/requests/f2515839-3b40-41a1-8926-a67725e58c68"}
+-> HTTP 200
+
+## CloudWatch Logs: mj-zamowienia-api
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "etap": "przyjęcie", "wynik": "wysłano do kolejki"}
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "etap": "przyjęcie", "wynik": "już zakończone"}
+
+## CloudWatch Logs: mj-zamowienia-przetwarzanie
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "etap": "przetwarzanie", "wynik": "start"}
+{"requestId": "f2515839-3b40-41a1-8926-a67725e58c68", "etap": "decyzja", "wynik": "APPROVED IN_STOCK"}
+
+## Ostatnie udane wdrożenie z GitHub Actions
+Lab 7: wersja 1.4.0 (#3)
+commit ace792001f7b
+https://github.com/Wilkoz67/chmura-uwb/actions/runs/51456369203

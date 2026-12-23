@@ -12,6 +12,8 @@ Marek Jancevic
   dowody [`dowody/06-wniosek.md`](dowody/06-wniosek.md), [`dowody/06-przypadki.txt`](dowody/06-przypadki.txt)
 - **Lab 7 – Docker i GitHub Actions**: [`Dockerfile`](Dockerfile), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml),
   [`infra/github.yaml`](infra/github.yaml), dowody [`dowody/07-wdrozenie.md`](dowody/07-wdrozenie.md)
+- **Lab 8 – Kubernetes i odbiór**: [`k8s/aplikacja.yaml`](k8s/aplikacja.yaml), dowody [`dowody/08-kubernetes.txt`](dowody/08-kubernetes.txt)
+  (wersja 1 → 2 → 1) i [`dowody/08-aws.txt`](dowody/08-aws.txt) (jedno zlecenie przez cały system)
 
 ## Projekt AWS – ustalenia
 
@@ -64,6 +66,9 @@ bash scripts/wdroz.sh        # tabela, funkcja, API i wgranie kodu
 bash scripts/lab4.sh         # próby HTTP z etapu DRAFT (tylko wersja 1.0.0) -> dowody/04-http.txt
 bash scripts/lab5.sh         # wstrzymanie i wznowienie kolejki, powtórne dostarczenie -> dowody/05-*.txt
 bash scripts/lab6.sh         # trzy przypadki i analiza próbki z S3 -> dowody/06-*
+bash scripts/lab8-k8s.sh c6695165b7a7 ace792001f7b   # aktualizacja i rollback w klastrze kind -> dowody/08-kubernetes.txt
+bash scripts/lab8-aws.sh     # jedno zlecenie: odpowiedzi API i logi -> dowody/08-aws.txt
+bash scripts/sprzatanie.sh TAK   # dopiero po odbiorze: usuwa wszystkie zasoby projektu
 ```
 
 ## Lab 2 – uruchomienie (LocalStack)
