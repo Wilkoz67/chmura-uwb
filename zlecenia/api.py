@@ -4,8 +4,11 @@ import base64
 import binascii
 import json
 
-from zlecenia import magazyn
+from botocore.exceptions import BotoCoreError, ClientError
+
+from zlecenia import kolejka, magazyn
 from zlecenia.kontrakt import BladDanych, sprawdz_uuid, sprawdz_zlecenie
+from zlecenia.logi import log
 from zlecenia.wersja import API_VERSION
 
 
@@ -15,10 +18,6 @@ def _odpowiedz(kod, tresc):
         "headers": {"Content-Type": "application/json; charset=utf-8"},
         "body": json.dumps(tresc, ensure_ascii=False),
     }
-
-
-def _log(request_id, etap, wynik):
-    print(json.dumps({"requestId": request_id, "etap": etap, "wynik": wynik}, ensure_ascii=False))
 
 
 def _tresc(event):
@@ -37,29 +36,46 @@ def _przyjmij(event):
     adres = f"https://{event['requestContext']['domainName']}/requests/{request_id}"
     potwierdzenie = {"requestId": request_id, "statusUrl": adres}
 
-    if magazyn.utworz(zlecenie, "DRAFT"):
-        _log(request_id, "zapis", "utworzono szkic")
-        return _odpowiedz(201, potwierdzenie)
+    if not magazyn.utworz(zlecenie, "PENDING"):
+        zapisane = magazyn.odczytaj(request_id)
+        if any(zapisane[pole] != zlecenie[pole] for pole in ("scenario", "payload")):
+            log(request_id, "przyjęcie", "konflikt danych")
+            return _odpowiedz(409, {"error": "To requestId ma już inne dane"})
+        if zapisane["status"] == "COMPLETED":
+            log(request_id, "przyjęcie", "już zakończone")
+            return _odpowiedz(200, {**_stan(zapisane), "statusUrl": adres})
+        if zapisane["status"] == "DRAFT":
+            magazyn.szkic_do_kolejki(request_id)
 
-    zapisane = magazyn.odczytaj(request_id)
-    if any(zapisane[pole] != zlecenie[pole] for pole in ("scenario", "payload")):
-        _log(request_id, "zapis", "konflikt danych")
-        return _odpowiedz(409, {"error": "To requestId ma już inne dane"})
-    _log(request_id, "zapis", "szkic już istnieje")
-    return _odpowiedz(200, potwierdzenie)
+    # Rekord PENDING bez potwierdzonej wysyłki naprawia ponowny POST z tym samym ID
+    try:
+        kolejka.wyslij(request_id)
+    except (BotoCoreError, ClientError) as blad:
+        log(request_id, "przyjęcie", f"brak potwierdzenia SQS: {type(blad).__name__}")
+        return _odpowiedz(503, {"error": "Nie potwierdzono przyjęcia. Ponów z tym samym requestId"})
+    log(request_id, "przyjęcie", "wysłano do kolejki")
+    return _odpowiedz(202, potwierdzenie)
+
+
+def _stan(zapisane):
+    stan = {
+        "requestId": zapisane["requestId"],
+        "status": zapisane["status"],
+        "apiVersion": API_VERSION,
+    }
+    if zapisane["status"] == "COMPLETED":
+        stan["result"] = zapisane["result"]
+    return stan
 
 
 def _pokaz(event):
     request_id = sprawdz_uuid(event["pathParameters"]["id"])
     zapisane = magazyn.odczytaj(request_id)
     if zapisane is None:
-        _log(request_id, "odczyt", "nie znaleziono")
+        log(request_id, "odczyt", "nie znaleziono")
         return _odpowiedz(404, {"error": "Nie ma zlecenia o tym requestId"})
-    _log(request_id, "odczyt", zapisane["status"])
-    return _odpowiedz(
-        200,
-        {"requestId": request_id, "status": zapisane["status"], "apiVersion": API_VERSION},
-    )
+    log(request_id, "odczyt", zapisane["status"])
+    return _odpowiedz(200, _stan(zapisane))
 
 
 TRASY = {"POST /requests": _przyjmij, "GET /requests/{id}": _pokaz}
@@ -69,5 +85,5 @@ def handler(event, context):
     try:
         return TRASY[event["routeKey"]](event)
     except BladDanych as blad:
-        _log(None, event["routeKey"], f"odrzucono: {blad}")
+        log(None, event["routeKey"], f"odrzucono: {blad}")
         return _odpowiedz(400, {"error": str(blad)})

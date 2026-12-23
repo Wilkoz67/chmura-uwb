@@ -4,9 +4,10 @@ import uuid
 
 import boto3
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from moto import mock_aws
 
-from zlecenia import api, magazyn
+from zlecenia import api, kolejka, magazyn, przetwarzanie
 
 
 @pytest.fixture
@@ -20,6 +21,9 @@ def tabela(monkeypatch):
         monkeypatch.setenv(nazwa, wartosc)
     with mock_aws():
         magazyn._tabela.cache_clear()
+        kolejka._sqs.cache_clear()
+        adres = boto3.client("sqs").create_queue(QueueName="test")["QueueUrl"]
+        monkeypatch.setenv("KOLEJKA", adres)
         yield boto3.resource("dynamodb").create_table(
             TableName="test-zlecenia",
             BillingMode="PAY_PER_REQUEST",
@@ -54,26 +58,26 @@ def wywolaj(event):
     return odp["statusCode"], json.loads(odp["body"])
 
 
-def test_nowe_zlecenie_tworzy_szkic_do_odczytu(tabela):
+def test_nowe_zlecenie_czeka_na_wynik(tabela):
     dane = zlecenie()
     kod, odp = post(dane)
-    assert kod == 201
+    assert kod == 202
     assert odp == {
         "requestId": dane["requestId"],
         "statusUrl": f"https://api.test/requests/{dane['requestId']}",
     }
     assert get(dane["requestId"]) == (
         200,
-        {"requestId": dane["requestId"], "status": "DRAFT", "apiVersion": "1.0.0"},
+        {"requestId": dane["requestId"], "status": "PENDING", "apiVersion": "1.1.0"},
     )
 
 
-def test_powtorzenie_zachowuje_jeden_szkic(tabela):
+def test_powtorzenie_przed_wynikiem_zachowuje_jeden_rekord(tabela):
     dane = zlecenie()
     post(dane)
     inna_kolejnosc = dict(reversed(dane.items()), payload={"quantity": 2, "sku": "SKU-A"})
-    assert post(inna_kolejnosc)[0] == 200
-    assert post({**dane, "requestId": dane["requestId"].upper()})[0] == 200
+    assert post(inna_kolejnosc)[0] == 202
+    assert post({**dane, "requestId": dane["requestId"].upper()})[0] == 202
     assert tabela.scan()["Count"] == 1
 
 
@@ -125,11 +129,95 @@ def test_nieznane_id_404_a_niepoprawne_400(tabela):
 
 
 def test_tresc_base64(tabela):
-    assert post(zlecenie(), b64=True)[0] == 201
+    assert post(zlecenie(), b64=True)[0] == 202
 
 
 def test_log_zawiera_id_i_wynik(tabela, capsys):
     dane = zlecenie()
     post(dane)
     wpis = json.loads(capsys.readouterr().out)
-    assert wpis == {"requestId": dane["requestId"], "etap": "zapis", "wynik": "utworzono szkic"}
+    assert wpis == {"requestId": dane["requestId"], "etap": "przyjęcie", "wynik": "wysłano do kolejki"}
+
+
+def wiadomosci():
+    """Pobiera wiadomości z kolejki w postaci zdarzenia dla Lambdy."""
+    url = kolejka.os.environ["KOLEJKA"]
+    odp = boto3.client("sqs").receive_message(QueueUrl=url, MaxNumberOfMessages=10)
+    return {
+        "Records": [
+            {"messageId": w["MessageId"], "body": w["Body"]} for w in odp.get("Messages", [])
+        ]
+    }
+
+
+def test_pelny_przebieg_i_ponowny_post(tabela):
+    dane = zlecenie()
+    post(dane)
+    assert przetwarzanie.handler(wiadomosci(), None) == {"batchItemFailures": []}
+    kod, odp = get(dane["requestId"])
+    assert (kod, odp["status"]) == (200, "COMPLETED")
+    assert odp["result"] == {"decision": "APPROVED", "reason": "DEFAULT_RULE"}
+
+    kod, ponowny = post(dane)
+    assert kod == 200 and ponowny["result"] == odp["result"]
+    assert wiadomosci() == {"Records": []}  # zakończone zlecenie nie wraca do kolejki
+    assert post({**dane, "scenario": "transient_once"})[0] == 409
+
+
+def test_powtorne_dostarczenie_zachowuje_wynik(tabela, monkeypatch, capsys):
+    dane = zlecenie()
+    post(dane)
+    zdarzenie = wiadomosci()
+    przetwarzanie.handler(zdarzenie, None)
+    przed = tabela.scan()["Items"]
+    # Gdyby drugie wykonanie liczyło decyzję ponownie, zapisałoby inny wynik
+    monkeypatch.setattr(przetwarzanie, "zdecyduj", lambda p: {"decision": "INNA", "reason": "X"})
+    assert przetwarzanie.handler(zdarzenie, None) == {"batchItemFailures": []}
+    assert tabela.scan()["Items"] == przed
+    assert "pominięto" in capsys.readouterr().out
+
+
+def test_rownolegle_wykonanie_nie_nadpisuje_wyniku(tabela):
+    dane = zlecenie()
+    post(dane)
+    assert magazyn.zakoncz(dane["requestId"], {"decision": "APPROVED", "reason": "A"})
+    assert not magazyn.zakoncz(dane["requestId"], {"decision": "REJECTED", "reason": "B"})
+    assert get(dane["requestId"])[1]["result"]["reason"] == "A"
+
+
+def test_brak_potwierdzenia_sqs_daje_503_i_mozna_ponowic(tabela, monkeypatch):
+    dane = zlecenie()
+
+    def awaria(request_id):
+        raise EndpointConnectionError(endpoint_url="https://sqs.test")
+
+    with monkeypatch.context() as m:
+        m.setattr(kolejka, "wyslij", awaria)
+        assert post(dane)[0] == 503
+    assert get(dane["requestId"])[1]["status"] == "PENDING"
+    assert post(dane)[0] == 202
+    assert len(wiadomosci()["Records"]) == 1
+
+
+def test_szkic_z_lab4_mozna_wyslac_do_kolejki(tabela):
+    dane = zlecenie()
+    magazyn.utworz(dane, "DRAFT")
+    assert post(dane)[0] == 202
+    assert get(dane["requestId"])[1]["status"] == "PENDING"
+
+
+def test_blad_jednego_rekordu_nie_cofa_pozostalych(tabela):
+    dane = zlecenie()
+    post(dane)
+    dobry = wiadomosci()["Records"][0]
+    zdarzenie = {
+        "Records": [
+            {"messageId": "zly-json", "body": "{"},
+            {"messageId": "brak", "body": json.dumps({"requestId": str(uuid.uuid4())})},
+            dobry,
+        ]
+    }
+    assert przetwarzanie.handler(zdarzenie, None) == {
+        "batchItemFailures": [{"itemIdentifier": "zly-json"}, {"itemIdentifier": "brak"}]
+    }
+    assert get(dane["requestId"])[1]["status"] == "COMPLETED"

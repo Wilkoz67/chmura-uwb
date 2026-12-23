@@ -10,7 +10,9 @@ with zipfile.ZipFile("build/zlecenia.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for p in sorted(pathlib.Path("zlecenia").glob("*.py")):
         z.write(p, p.as_posix())
 P
-aws lambda update-function-code --function-name mj-zamowienia-api \
-  --zip-file fileb://build/zlecenia.zip --query LastUpdateStatus --output text
-aws lambda wait function-updated-v2 --function-name mj-zamowienia-api
+for F in mj-zamowienia-api mj-zamowienia-przetwarzanie; do
+  aws lambda update-function-code --function-name "$F" \
+    --zip-file fileb://build/zlecenia.zip --query LastUpdateStatus --output text
+  aws lambda wait function-updated-v2 --function-name "$F"
+done
 echo "Adres API: $(wynik_stosu "$STOS_APP" AdresApi)"

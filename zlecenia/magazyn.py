@@ -29,3 +29,35 @@ def utworz(zlecenie, status):
 def odczytaj(request_id):
     """Odczyt spójny, żeby GET zaraz po POST widział zapisany stan."""
     return _tabela().get_item(Key={"requestId": request_id}, ConsistentRead=True).get("Item")
+
+
+def _zmien_warunkowo(request_id, z_statusu, na_status, wynik=None):
+    """Zmienia stan tylko z oczekiwanego. Zwraca False, gdy stan jest już inny."""
+    ustaw = "SET #s = :nowy"
+    wartosci = {":nowy": na_status, ":stary": z_statusu}
+    nazwy = {"#s": "status"}
+    if wynik is not None:
+        ustaw += ", #r = :wynik"
+        wartosci[":wynik"] = wynik
+        nazwy["#r"] = "result"
+    try:
+        _tabela().update_item(
+            Key={"requestId": request_id},
+            UpdateExpression=ustaw,
+            ConditionExpression="#s = :stary",
+            ExpressionAttributeNames=nazwy,
+            ExpressionAttributeValues=wartosci,
+        )
+        return True
+    except ClientError as blad:
+        if blad.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def szkic_do_kolejki(request_id):
+    return _zmien_warunkowo(request_id, "DRAFT", "PENDING")
+
+
+def zakoncz(request_id, wynik):
+    return _zmien_warunkowo(request_id, "PENDING", "COMPLETED", wynik)
