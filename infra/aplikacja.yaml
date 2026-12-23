@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lab 4 - HTTP API, Lambda API i stan zlecen w DynamoDB
+
+Resources:
+  Tabela:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: mj-zamowienia-zlecenia
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: requestId, AttributeType: S}]
+      KeySchema: [{AttributeName: requestId, KeyType: HASH}]
+
+  LogiApi:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/mj-zamowienia-api
+      RetentionInDays: 30
+
+  RolaApi:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: mj-zamowienia-api
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: stan-i-logi
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:PutItem, dynamodb:GetItem]
+                Resource: !GetAtt Tabela.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/mj-zamowienia-api:*"
+
+  FunkcjaApi:
+    Type: AWS::Lambda::Function
+    DependsOn: LogiApi
+    Properties:
+      FunctionName: mj-zamowienia-api
+      Runtime: python3.13
+      Handler: zlecenia.api.handler
+      Role: !GetAtt RolaApi.Arn
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables: {TABELA: !Ref Tabela}
+      # Kod startowy; wlasciwy wgrywa scripts/wdroz.sh (update-function-code)
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              return {"statusCode": 503, "body": "Kod nie jest jeszcze wdrozony"}
+
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: mj-zamowienia, ProtocolType: HTTP}
+
+  Integracja:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt FunkcjaApi.Arn
+      PayloadFormatVersion: "2.0"
+
+  TrasaPost:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /requests
+      Target: !Sub "integrations/${Integracja}"
+
+  TrasaGet:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /requests/{id}
+      Target: !Sub "integrations/${Integracja}"
+
+  Etap:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      # Adres jest publiczny, wiec limit ruchu chroni konto przed kosztami
+      DefaultRouteSettings: {ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20}
+
+  ZgodaDlaApi:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref FunkcjaApi
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/*/requests*"
+
+Outputs:
+  AdresApi: {Value: !GetAtt Api.ApiEndpoint}
+  Tabela: {Value: !Ref Tabela}
+  FunkcjaApi: {Value: !Ref FunkcjaApi}
